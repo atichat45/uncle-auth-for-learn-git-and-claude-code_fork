@@ -10,6 +10,7 @@ Integration test ของเว็บ uncle-auth — ทดสอบผ่า�
 import importlib
 import os
 import sys
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -173,5 +174,28 @@ def test_failed_counter_resets_after_successful_login(client):
     client.get("/logout")
 
     _login(client, "somchai", "wrongpass")  # ผิด 1 ครั้ง (ถ้ารีเซ็ตแล้วจะ = 1)
+    res = _login(client, "somchai", "pass1234")
+    assert "สวัสดี somchai" in res.get_data(as_text=True)
+
+
+def test_account_unlocks_after_lock_duration_expires(client):
+    """หลังครบเวลาล็อก (15 นาที) บัญชีต้องกลับมา login ได้ตามปกติ
+    จำลองเวลาผ่านไปด้วยการตั้ง locked_until เป็นอดีต (ไม่ต้องรอจริง)"""
+    _register(client, "somchai", "pass1234")
+    for _ in range(5):
+        _login(client, "somchai", "wrongpass")
+
+    # ยืนยันก่อนว่าตอนนี้บัญชีถูกล็อกอยู่จริง (รหัสถูกก็เข้าไม่ได้)
+    res_locked = _login(client, "somchai", "pass1234")
+    assert "ถูกล็อก" in res_locked.get_data(as_text=True)
+
+    # จำลองว่าเวลาล็อกหมดแล้ว: เลื่อน locked_until ให้เป็นอดีต
+    users = storage.load_users()
+    users["somchai"]["locked_until"] = (
+        datetime.now() - timedelta(minutes=1)
+    ).isoformat(timespec="seconds")
+    storage.save_users(users)
+
+    # ใส่รหัสถูก -> ต้องเข้าได้ และตัวนับถูกรีเซ็ตอัตโนมัติ
     res = _login(client, "somchai", "pass1234")
     assert "สวัสดี somchai" in res.get_data(as_text=True)
