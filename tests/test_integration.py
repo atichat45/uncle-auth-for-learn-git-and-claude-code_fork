@@ -130,3 +130,48 @@ def test_change_password_with_wrong_old_fails(client):
         follow_redirects=True,
     )
     assert "รหัสผ่านเดิมไม่ถูกต้อง" in res.get_data(as_text=True)
+
+
+# ---------- account lockout (brute-force protection) ----------
+
+def test_account_locks_after_5_failed_logins(client):
+    """AC1: login ผิดติดกัน 5 ครั้ง -> ครั้งที่ 6 ถูกปฏิเสธแม้รหัสถูก
+    พร้อมข้อความว่าบัญชีถูกล็อก"""
+    _register(client, "somchai", "pass1234")
+
+    for _ in range(5):
+        _login(client, "somchai", "wrongpass")
+
+    # ครั้งที่ 6 ใส่รหัสถูก แต่บัญชีถูกล็อกแล้ว -> เข้าไม่ได้
+    res = _login(client, "somchai", "pass1234")
+    text = res.get_data(as_text=True)
+    assert "ถูกล็อก" in text
+    assert "สวัสดี somchai" not in text
+
+
+def test_correct_password_on_5th_attempt_succeeds(client):
+    """AC2: login ผิด 4 ครั้งแล้วครั้งที่ 5 ใส่ถูก -> เข้าได้
+    (ยังไม่ครบ 5 ครั้งที่ผิด จึงยังไม่ล็อก)"""
+    _register(client, "somchai", "pass1234")
+
+    for _ in range(4):
+        _login(client, "somchai", "wrongpass")
+
+    res = _login(client, "somchai", "pass1234")
+    assert "สวัสดี somchai" in res.get_data(as_text=True)
+
+
+def test_failed_counter_resets_after_successful_login(client):
+    """AC2: login สำเร็จแล้วต้องรีเซ็ตตัวนับกลับเป็น 0
+    พิสูจน์ด้วยพฤติกรรม: ผิด 4 -> ถูก (รีเซ็ต) -> ผิดอีก 1 -> ถูก ต้องยังเข้าได้
+    (ถ้าไม่รีเซ็ต ตัวนับจะเป็น 5 แล้วโดนล็อก)"""
+    _register(client, "somchai", "pass1234")
+
+    for _ in range(4):
+        _login(client, "somchai", "wrongpass")
+    _login(client, "somchai", "pass1234")  # success -> ตัวนับควรกลับเป็น 0
+    client.get("/logout")
+
+    _login(client, "somchai", "wrongpass")  # ผิด 1 ครั้ง (ถ้ารีเซ็ตแล้วจะ = 1)
+    res = _login(client, "somchai", "pass1234")
+    assert "สวัสดี somchai" in res.get_data(as_text=True)
